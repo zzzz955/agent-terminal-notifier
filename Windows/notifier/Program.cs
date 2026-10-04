@@ -142,6 +142,7 @@ internal static class Program
         using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(raw) ? "{}" : raw);
         string? ev = NormalizeEvent(requested, doc.RootElement);
         if (ev == null) return;
+        string cwd = Get(doc.RootElement, "cwd") is string found && found.Length > 0 ? found : Environment.CurrentDirectory;
         var ancestors = Native.Ancestors(Environment.ProcessId);
         string directory = Path.Combine(Root, "routes");
         var candidates = new List<(Route route, TerminalRoute terminal, int distance)>();
@@ -166,7 +167,7 @@ internal static class Program
             {
                 action = "notify", token = candidate.route.Token, sessionId = candidate.terminal.SessionId, source, @event = ev,
                 eventId = Field(doc.RootElement, "turn-id", "turn_id", "turnId", "promptId"),
-                cwd = Get(doc.RootElement, "cwd") is string cwd && cwd.Length > 0 ? cwd : Environment.CurrentDirectory
+                cwd
             };
             try
             {
@@ -177,7 +178,62 @@ internal static class Program
             catch (TimeoutException) { }
             catch (OperationCanceledException) { }
         }
+        // Codex desktop runs notify outside the VS Code process tree.
+        if (source == "codex")
+        {
+            NotifyWithoutTerminal(source, ev, cwd);
+            return;
+        }
         throw new InvalidOperationException("No registered VSCode terminal in this process ancestry. Open a local integrated terminal and check extension status.");
+    }
+
+    internal static string UnboundTitle(string source, string cwd)
+    {
+        string folder = "";
+        try { folder = Path.GetFileName(cwd.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)); }
+        catch (ArgumentException) { }
+        return $"{(string.IsNullOrEmpty(folder) ? source : folder)} · {source}";
+    }
+
+    internal static (bool sound, string directory) ReadSoundPreferences(string root)
+    {
+        bool sound = true;
+        string directory = Path.Combine(root, "sounds");
+        try
+        {
+            string file = Path.Combine(root, "preferences.json");
+            if (!File.Exists(file)) return (sound, directory);
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            if (doc.RootElement.TryGetProperty("sound", out var enabled) && (enabled.ValueKind == JsonValueKind.True || enabled.ValueKind == JsonValueKind.False))
+                sound = enabled.GetBoolean();
+            if (doc.RootElement.TryGetProperty("soundDirectory", out var custom) && custom.ValueKind == JsonValueKind.String && custom.GetString() is string value && value.Length > 0)
+                directory = value;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException) { }
+        return (sound, directory);
+    }
+
+    private static void NotifyWithoutTerminal(string source, string ev, string cwd)
+    {
+        var prefs = ReadSoundPreferences(Root);
+        var alert = new Alert { Title = UnboundTitle(source, cwd), Event = ev, Sound = prefs.sound, SoundDirectory = prefs.directory };
+        try
+        {
+            var xml = new Windows.Data.Xml.Dom.XmlDocument();
+            xml.LoadXml(ToastXml(alert, false));
+            var toast = new ToastNotification(xml) { ExpirationTime = DateTimeOffset.Now.AddHours(8), Group = "agents", Tag = Guid.NewGuid().ToString("N")[..16] };
+            ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                Directory.CreateDirectory(Root);
+                File.AppendAllText(Path.Combine(Root, "errors.log"), $"{DateTimeOffset.Now:O} unbound-toast: {ex.GetType().Name}\n");
+            }
+            catch (IOException) { }
+        }
+        if (alert.Sound) PlayAlertSound(alert);
     }
 
     internal static bool ValidPipe(string pipe) => pipe.StartsWith("agent-notifier-", StringComparison.Ordinal) && Guid.TryParseExact(pipe[15..], "D", out _);
@@ -213,17 +269,22 @@ internal static class Program
         Native.Restore(hwnd);
     }
 
-    internal static string ToastXml(Alert alert)
+    internal static string ToastXml(Alert alert, bool focusable = true)
     {
         using var text = new StringWriter();
         using (var xml = XmlWriter.Create(text, new XmlWriterSettings { OmitXmlDeclaration = true }))
         {
             xml.WriteStartElement("toast");
-            xml.WriteAttributeString("activationType", "protocol");
-            xml.WriteAttributeString("launch", FocusUri(alert).AbsoluteUri);
+            if (focusable)
+            {
+                xml.WriteAttributeString("activationType", "protocol");
+                xml.WriteAttributeString("launch", FocusUri(alert).AbsoluteUri);
+            }
             xml.WriteStartElement("visual"); xml.WriteStartElement("binding"); xml.WriteAttributeString("template", "ToastGeneric");
             xml.WriteElementString("text", alert.Title);
-            xml.WriteElementString("text", alert.Event switch { "completed" => "응답 완료 · 클릭하여 터미널로 이동", "attention" => "승인 또는 입력 필요 · 클릭하여 이동", "blocked" => "훅 차단 · 클릭하여 확인", _ => "오류 발생 · 클릭하여 확인" });
+            xml.WriteElementString("text", focusable
+                ? alert.Event switch { "completed" => "응답 완료 · 클릭하여 터미널로 이동", "attention" => "승인 또는 입력 필요 · 클릭하여 이동", "blocked" => "훅 차단 · 클릭하여 확인", _ => "오류 발생 · 클릭하여 확인" }
+                : alert.Event switch { "completed" => "응답 완료", "attention" => "승인 또는 입력 필요", "blocked" => "훅 차단", _ => "오류 발생" });
             xml.WriteEndElement(); xml.WriteEndElement();
             xml.WriteStartElement("audio"); xml.WriteAttributeString("silent", "true"); xml.WriteEndElement();
             xml.WriteEndElement();
@@ -239,12 +300,14 @@ internal static class Program
         ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
         var hwnd = new IntPtr(long.Parse(alert.Hwnd));
         if (alert.Flash && Native.ValidWindow(hwnd, alert.HwndPid)) Native.Flash(hwnd);
-        if (alert.Sound)
-        {
-            string wav = Path.Combine(alert.SoundDirectory, alert.Event + ".wav");
-            try { using var player = new SoundPlayer(wav); player.PlaySync(); }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException) { SystemSounds.Exclamation.Play(); }
-        }
+        if (alert.Sound) PlayAlertSound(alert);
+    }
+
+    private static void PlayAlertSound(Alert alert)
+    {
+        string wav = Path.Combine(alert.SoundDirectory, alert.Event + ".wav");
+        try { using var player = new SoundPlayer(wav); player.PlaySync(); }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException) { SystemSounds.Exclamation.Play(); }
     }
 
     private static void SelfTest()
@@ -272,8 +335,24 @@ internal static class Program
         var doc = new System.Xml.XmlDocument(); doc.LoadXml(ToastXml(alert));
         Check(doc.SelectSingleNode("//text")!.InnerText == alert.Title, "toast escaping");
         Check(doc.DocumentElement!.GetAttribute("launch") == FocusUri(alert).AbsoluteUri, "click activation");
+        var plain = new System.Xml.XmlDocument();
+        plain.LoadXml(ToastXml(alert, false));
+        Check(plain.DocumentElement!.GetAttribute("launch").Length == 0, "unbound toast has no launch");
+        Check(plain.SelectNodes("//text")![1]!.InnerText == "응답 완료", "unbound toast body");
+        Check(UnboundTitle("codex", "C:\\한글 프로젝트") == "한글 프로젝트 · codex", "unbound title");
+        string temp = Path.Combine(Path.GetTempPath(), "atn-pref-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var defaults = ReadSoundPreferences(temp);
+            Check(defaults.sound && defaults.directory == Path.Combine(temp, "sounds"), "default unbound sound");
+            File.WriteAllText(Path.Combine(temp, "preferences.json"), "{\"sound\":false,\"soundDirectory\":\"C:\\\\custom\"}");
+            var custom = ReadSoundPreferences(temp);
+            Check(!custom.sound && custom.directory == "C:\\custom", "custom unbound sound");
+        }
+        finally { Directory.Delete(temp, true); }
         Check(Native.Ancestors(Environment.ProcessId).Count >= 2, "native process ancestry");
-        Console.WriteLine("Notifier self-tests passed (13 checks; no settings changed).");
+        Console.WriteLine("Notifier self-tests passed (18 checks; no settings changed).");
     }
 }
 

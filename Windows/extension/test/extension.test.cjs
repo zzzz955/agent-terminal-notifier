@@ -27,7 +27,11 @@ test('extension IPC authenticates, selects the exact terminal, and rejects close
   const disposable = { dispose() {} };
   const vscode = {
     env: {},
-    workspace: { name: 'project', getConfiguration: () => ({ get: (_key, fallback) => fallback }) },
+    workspace: {
+      name: 'project',
+      getConfiguration: () => ({ get: (_key, fallback) => fallback }),
+      onDidChangeConfiguration: () => disposable
+    },
     window: {
       terminals: [a, b], state: { focused: true }, activeTerminal: a,
       createOutputChannel: () => ({ ...disposable, appendLine() {}, show() {} }),
@@ -85,6 +89,9 @@ test('extension IPC authenticates, selects the exact terminal, and rejects close
     assert.equal((await call(route, focus)).ok, false);
     assert.equal(JSON.parse(fs.readFileSync(file)).terminals.length, 1);
     assert.equal(focused.length, 1);
+    const prefs = JSON.parse(fs.readFileSync(path.join(root, 'AgentTerminalNotifier', 'preferences.json'), 'utf8'));
+    assert.equal(prefs.sound, true);
+    assert.equal(prefs.soundDirectory, path.join(root, 'AgentTerminalNotifier', 'sounds'));
   } finally {
     for (const subscription of subscriptions.reverse()) subscription.dispose();
     Module._load = originalLoad;

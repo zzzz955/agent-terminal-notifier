@@ -12,6 +12,22 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(output);
   const root = path.join(process.env.LOCALAPPDATA!, 'AgentTerminalNotifier');
   const helper = path.join(root, 'bin', 'AgentTerminalNotifier.exe');
+  function publishPreferences() {
+    try {
+      const config = vscode.workspace.getConfiguration('agentNotifier');
+      const prefs = {
+        sound: config.get<boolean>('sound', true),
+        soundDirectory: config.get<string>('soundDirectory', '') || path.join(root, 'sounds')
+      };
+      const file = path.join(root, 'preferences.json');
+      const temp = file + '.tmp';
+      fs.mkdirSync(root, { recursive: true });
+      fs.writeFileSync(temp, JSON.stringify(prefs));
+      fs.renameSync(temp, file);
+    } catch (error) {
+      output.appendLine('Could not save sound preferences: ' + (error instanceof Error ? error.message : String(error)));
+    }
+  }
   if (!fs.existsSync(helper)) {
     output.appendLine('Helper missing. Run Windows/scripts/pipeline.ps1 -Install.');
     return;
@@ -107,6 +123,7 @@ export async function activate(context: vscode.ExtensionContext) {
     fs.rmSync(routeFile + '.tmp', { force: true });
   } });
   save();
+  publishPreferences();
   captureWindow();
   // A restored/reloaded terminal keeps its shell PID: no injected env vars needed.
   await Promise.all(vscode.window.terminals.map(track));
@@ -117,6 +134,7 @@ export async function activate(context: vscode.ExtensionContext) {
       save();
     }),
     vscode.window.onDidChangeWindowState(() => captureWindow()),
+    vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('agentNotifier')) publishPreferences(); }),
     vscode.commands.registerCommand('agentNotifier.status', () => {
       output.appendLine(`${terminals.size} terminal(s), window captured: ${hwnd !== '0'}`);
       for (const t of terminals.values()) output.appendLine(`${t.terminal.name} · shell PID ${t.pid}`);
