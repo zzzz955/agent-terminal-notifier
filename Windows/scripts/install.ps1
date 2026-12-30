@@ -12,7 +12,8 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "$Executable failed (exit $LASTEXITCODE)." }
 }
-if (-not (Get-Command code.cmd -ErrorAction SilentlyContinue)) { throw 'VSCode code.cmd must be on PATH.' }
+$hasCode = [bool](Get-Command code.cmd -ErrorAction SilentlyContinue)
+if (-not $hasCode) { Write-Host 'VSCode code.cmd is not on PATH. Installing desktop app notifications without the VSCode extension.' }
 if (-not (Test-Path -LiteralPath $vsix)) { throw 'Run pipeline.ps1 first.' }
 $build = Get-Content -LiteralPath (Join-Path $windowsRoot 'dist/build.json') -Encoding UTF8 -Raw | ConvertFrom-Json
 $version = Get-StableVersion $build.version
@@ -44,7 +45,7 @@ try {
         if ($version -lt (Get-StableVersion $current.version)) { throw 'Refusing to downgrade the installed application.' }
     }
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
-    $oldExtension = Save-InstalledVsix $oldVsix
+    if ($hasCode) { $oldExtension = Save-InstalledVsix $oldVsix }
     foreach ($file in @('installed.json','extension.vsix')) {
         if (Test-Path -LiteralPath (Join-Path $installRoot $file)) { Copy-Item -LiteralPath (Join-Path $installRoot $file) -Destination $backup }
     }
@@ -57,8 +58,10 @@ try {
     $registered = $true
     Invoke-Checked $exe @('register')
     & (Join-Path $PSScriptRoot 'sounds.ps1') -Directory (Join-Path $installRoot 'sounds')
-    $extensionChanged = $true
-    Invoke-Checked 'code.cmd' @('--install-extension', $vsix, '--force')
+    if ($hasCode) {
+        $extensionChanged = $true
+        Invoke-Checked 'code.cmd' @('--install-extension', $vsix, '--force')
+    }
     Invoke-Checked 'node' @((Join-Path $PSScriptRoot 'config.cjs'), 'install', $exe, $configBackup)
     if ($hadUpdater) { Move-InstallDirectory (Join-Path $installRoot 'updater') (Join-Path $backup 'updater') $installRoot }
     New-Item -ItemType Directory -Path (Join-Path $installRoot 'updater') -Force | Out-Null

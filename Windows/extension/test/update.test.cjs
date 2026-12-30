@@ -194,3 +194,34 @@ Write-Output 'Rollback checks passed.'
     assert.ok(result.stdout.includes('Rollback checks passed.'));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+test('Windows install succeeds without VSCode', { skip: process.platform !== 'win32' }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-no-code-test-'));
+  const quote = value => "'" + value.replaceAll("'", "''") + "'";
+  const windows = path.resolve(__dirname, '../..');
+  const candidate = path.join(root, 'Windows');
+  fs.cpSync(path.join(windows, 'scripts'), path.join(candidate, 'scripts'), { recursive: true });
+  fs.cpSync(path.join(windows, 'assets'), path.join(candidate, 'assets'), { recursive: true });
+  fs.cpSync(path.join(windows, 'extension/node_modules/smol-toml'), path.join(candidate, 'extension/node_modules/smol-toml'), { recursive: true });
+  fs.mkdirSync(path.join(candidate, 'dist/bin'), { recursive: true });
+  fs.writeFileSync(path.join(candidate, 'dist/build.json'), JSON.stringify({ version: '0.2.0', runtime: 'win-x64' }));
+  fs.writeFileSync(path.join(candidate, 'dist/agent-terminal-notifier.vsix'), 'candidate fixture');
+  const local = path.join(root, 'local');
+  fs.mkdirSync(path.join(local, 'Microsoft/WindowsApps/Claude_pzs8sxrjxfjjc'), { recursive: true });
+  const script = `
+$ErrorActionPreference = 'Stop'
+$env:LOCALAPPDATA = ${quote(local)}
+$env:CLAUDE_CONFIG_DIR = ${quote(path.join(root, 'claude'))}
+Add-Type -TypeDefinition 'public class FixtureHelper { public static int Main(string[] args) { return 0; } }' -OutputAssembly ${quote(path.join(candidate, 'dist/bin/AgentTerminalNotifier.exe'))} -OutputType ConsoleApplication
+$env:PATH = ${quote(path.dirname(process.execPath))} + ';' + $env:SystemRoot + '\\System32'
+if (Get-Command code.cmd,claude,codex -ErrorAction SilentlyContinue) { throw 'Fixture PATH is not isolated' }
+& ${quote(path.join(candidate, 'scripts/install.ps1'))} -Repository 'fixture/notifier'
+`;
+  const file = path.join(root, 'install.ps1');
+  fs.writeFileSync(file, script);
+  try {
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.ok(fs.existsSync(path.join(local, 'AgentTerminalNotifier/installed.json')));
+    assert.match(fs.readFileSync(path.join(root, 'claude/settings.json'), 'utf8'), /AgentTerminalNotifier\.exe/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

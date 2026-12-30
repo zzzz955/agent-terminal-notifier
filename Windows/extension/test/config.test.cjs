@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parse } = require('smol-toml');
-const { mergeHooks, mergeFlat, updateToml, additions, paths, installStatus, agentFor } = require('../../scripts/config.cjs');
+const { mergeHooks, mergeFlat, updateToml, additions, paths, installStatus, agentFor, detect } = require('../../scripts/config.cjs');
 const exe = 'C:\\Users\\한글 user\\AppData\\Local\\AgentTerminalNotifier\\bin\\AgentTerminalNotifier.exe';
 test('hook install/remove is idempotent and preserves unrelated handlers and settings', () => {
   const original = { model: 'keep', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'existing-quality-check' }] }] } };
@@ -93,6 +93,17 @@ test('install status distinguishes a connected hook from a CLI that has none', (
     assert.equal(agentFor(located.copilot, home, env), 'copilot');
     assert.equal(agentFor(located.codex, home, env), 'codex');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+test('desktop apps are connected without their CLIs', () => {
+  const local = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-desktop-test-'));
+  try {
+    const env = { LOCALAPPDATA: local };
+    assert.deepEqual([...detect(env, () => false)], []);
+    fs.mkdirSync(path.join(local, 'Microsoft/WindowsApps/Claude_pzs8sxrjxfjjc'), { recursive: true });
+    assert.deepEqual([...detect(env, () => false)], ['claude']);
+    fs.mkdirSync(path.join(local, 'Microsoft/WindowsApps/OpenAI.Codex_2p2nqsd0c76g0'), { recursive: true });
+    assert.deepEqual([...detect(env, name => name === 'grok')], ['codex', 'claude', 'grok']);
+  } finally { fs.rmSync(local, { recursive: true, force: true }); }
 });
 test('Codex app wrapper around our notify is updated in place without losing settings', () => {
   const marker = '# agent-terminal-notifier managed';

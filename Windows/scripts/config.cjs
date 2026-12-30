@@ -173,7 +173,7 @@ function fileHasOurs(file, flat) {
 function installStatus(options = {}) {
   const home = options.home || os.homedir();
   const env = options.env || process.env;
-  const cli = options.cli || detect();
+  const cli = options.cli || detect(env);
   const located = paths(home, env);
   const read = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   return agents.map(name => {
@@ -190,8 +190,13 @@ function agentFor(file, home = os.homedir(), env = process.env) {
   for (const name of ['claude', 'grok', 'gemini', 'copilot']) if (same(located[name])) return name;
   return '';
 }
-function detect() {
-  return new Set(agents.filter(commandExists));
+// Per-user directories Windows creates while the packaged desktop app is installed.
+const desktopApps = { claude: 'Claude_pzs8sxrjxfjjc', codex: 'OpenAI.Codex_2p2nqsd0c76g0' };
+function desktopExists(name, env) {
+  return Boolean(env.LOCALAPPDATA && desktopApps[name]) && fs.existsSync(path.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', desktopApps[name]));
+}
+function detect(env = process.env, hasCommand = commandExists) {
+  return new Set(agents.filter(name => hasCommand(name) || desktopExists(name, env)));
 }
 function paths(home = os.homedir(), env = process.env) {
   const grok = env.GROK_HOME || path.join(home, '.grok');
@@ -212,7 +217,7 @@ function ownedFile(original, added, remove, flat = false) {
   return JSON.stringify(merged, null, 2) + '\n';
 }
 function changes(exe, remove, env = process.env, home = os.homedir()) {
-  const selected = remove ? agents : [...detect()];
+  const selected = remove ? agents : [...detect(env)];
   const p = paths(home, env);
   const read = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '') : '';
   const json = file => JSON.parse(read(file) || '{}');
@@ -277,7 +282,7 @@ function main() {
   }
   console.log(`${mode}: ${pending.length} setting file(s) changed. Backup: ${backup}`);
 }
-module.exports = { mergeHooks, mergeFlat, updateToml, additions, paths, agents, installStatus, agentFor };
+module.exports = { mergeHooks, mergeFlat, updateToml, additions, paths, agents, installStatus, agentFor, detect };
 if (require.main === module) {
   try { main(); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

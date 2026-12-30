@@ -11,7 +11,7 @@ function Invoke-Checked([string]$Executable, [string[]]$Arguments) {
 $backup = Join-Path $installRoot ('backups/uninstall-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 Invoke-Checked 'node' @((Join-Path $PSScriptRoot 'config.cjs'), 'remove', $exe, $backup)
 if (Test-Path -LiteralPath $exe) { Invoke-Checked $exe @('unregister') }
-Invoke-Checked 'code.cmd' @('--uninstall-extension', 'local-tools.agent-terminal-notifier')
+if (Get-Command code.cmd -ErrorAction SilentlyContinue) { Invoke-Checked 'code.cmd' @('--uninstall-extension', 'local-tools.agent-terminal-notifier') }
 New-Item -ItemType Directory -Path $backup -Force | Out-Null
 $stateFile = Join-Path $installRoot 'installed.json'
 if (Test-Path -LiteralPath $stateFile) { Move-Item -LiteralPath $stateFile -Destination (Join-Path $backup 'installed.json') }

@@ -63,12 +63,12 @@ function Show-ApplySummary {
         $label = $labels[[string]$row.name]
         if (-not $label) { continue }
         if ($row.unknown -eq $true) { Write-StateLine $label 'unchanged' 'status not checked'; continue }
-        if (-not $row.cli) { Write-StateLine $label 'skipped' 'CLI not installed'; continue }
+        if (-not $row.cli) { Write-StateLine $label 'skipped' 'not installed'; continue }
         $restart += $label
         $rewritten = $Outcome -eq 'changed' -and ($ChangedAgents -contains $row.name)
         if ($rewritten) { Write-StateLine $label 'changed' 'hooks rewritten' }
         elseif ($row.hooked) { Write-StateLine $label 'unchanged' 'hook connected' }
-        else { Write-StateLine $label 'missing' 'CLI found, hook not connected' }
+        else { Write-StateLine $label 'missing' 'installed, hook not connected' }
     }
     if ($Backup) { Write-Host "  Backup         $Backup" -ForegroundColor Gray }
     if ($Outcome -eq 'unchanged') { Write-Host 'No files were written. Reload is not required.' -ForegroundColor Yellow }
