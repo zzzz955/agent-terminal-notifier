@@ -25,6 +25,7 @@ internal static class Native
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool FlashWindowEx(ref FlashInfo info);
@@ -65,7 +66,7 @@ internal static class Native
     }
     internal static void Restore(IntPtr hwnd)
     {
-        ShowWindow(hwnd, 9); // SW_RESTORE
+        if (IsIconic(hwnd)) ShowWindow(hwnd, 9); // SW_RESTORE would also shrink a maximized window.
         if (!SetForegroundWindow(hwnd)) throw new InvalidOperationException("Windows denied foreground activation");
     }
     internal static void Flash(IntPtr hwnd)
