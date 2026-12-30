@@ -94,3 +94,29 @@ test('install status distinguishes a connected hook from a CLI that has none', (
     assert.equal(agentFor(located.codex, home, env), 'codex');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+test('Codex app wrapper around our notify is updated in place without losing settings', () => {
+  const marker = '# agent-terminal-notifier managed';
+  const wrapper = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_2\\codex-computer-use.exe';
+  const wrap = previous => 'notify = ' + JSON.stringify([wrapper, 'turn-ended', '--previous-notify', JSON.stringify(previous)]);
+  const fanout = original => [exe, 'fanout', JSON.stringify(original)];
+  const config = previous => `${marker}\nmodel = "keep"\n${wrap(previous)}\n[features]\n${marker}\nhooks = true\n`;
+  const previousOf = text => JSON.parse(parse(text).notify[3]);
+  // The app's own outdated command must not be launched again from inside its wrapper.
+  const installed = updateToml(config(fanout(['C:\\old\\codex-computer-use.exe', 'turn-ended'])), exe);
+  assert.equal(parse(installed).model, 'keep');
+  assert.equal(parse(installed).notify[0], wrapper);
+  assert.deepEqual(previousOf(installed), [exe, 'send', 'codex', 'completed']);
+  assert.equal(parse(installed).features.hooks, true);
+  assert.equal(updateToml(installed, exe), installed);
+  const removed = parse(updateToml(installed, exe, true));
+  assert.equal(removed.model, 'keep');
+  assert.deepEqual(removed.notify, [wrapper, 'turn-ended']);
+  // Our own notify is still recognized after its comment moved to another line.
+  const moved = `${marker}\nmodel = "keep"\nnotify = ${JSON.stringify([exe, 'send', 'codex', 'completed'])}\n`;
+  assert.deepEqual({ ...parse(updateToml(moved, exe, true)) }, { model: 'keep' });
+  assert.equal(parse(updateToml(moved, exe)).model, 'keep');
+  // A user's own notifier survives install and removal.
+  const custom = updateToml(config(fanout(['user-notify.exe', 'x'])), exe);
+  assert.deepEqual(previousOf(custom), fanout(['user-notify.exe', 'x']));
+  assert.deepEqual(previousOf(updateToml(custom, exe, true)), ['user-notify.exe', 'x']);
+});

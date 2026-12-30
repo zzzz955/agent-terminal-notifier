@@ -29,11 +29,40 @@ function mergeHooks(original, additions, remove = false) {
   return result;
 }
 
+// Locate the complete top-level assignment, including multiline arrays.
+function replaceNotify(text, replacement) {
+  const rows = text.split('\n');
+  const start = rows.findIndex(row => /^\s*notify\s*=/.test(row));
+  if (start < 0) throw new Error('Cannot locate Codex notify assignment.');
+  let end = start;
+  for (; end < rows.length; end++) {
+    try { if (parse(rows.slice(start, end + 1).join('\n')).notify) break; } catch { }
+  }
+  if (end === rows.length) throw new Error('Cannot parse Codex notify assignment.');
+  rows.splice(start, end - start + 1, ...replacement);
+  return rows.join('\n');
+}
+// The Codex desktop app wraps an existing notify as: app.exe ... --previous-notify '[our command]'.
+function wrappedNotify(notify) {
+  const index = Array.isArray(notify) ? notify.indexOf('--previous-notify') : -1;
+  if (index < 0) return null;
+  let previous;
+  try { previous = JSON.parse(notify[index + 1]); } catch { return null; }
+  if (!Array.isArray(previous) || !/AgentTerminalNotifier\.exe$/i.test(previous[0])) return null;
+  let original = previous[1] === 'fanout' ? JSON.parse(previous[2]) : undefined;
+  // An outdated copy of the wrapper itself would only run the app's handler twice.
+  if (original && path.win32.basename(original[0]).toLowerCase() === path.win32.basename(notify[0]).toLowerCase()) original = undefined;
+  return { original, rebuild: command => [...notify.slice(0, index), ...(command ? ['--previous-notify', JSON.stringify(command)] : []), ...notify.slice(index + 2)] };
+}
+
 function updateToml(text, exe, remove = false) {
   const parsed = parse(text);
+  const wrapped = wrappedNotify(parsed.notify);
   const managed = text.includes('# ' + marker);
-  if (remove && !managed) return text;
-  const oldNotify = managed && parsed.notify?.[1] === 'fanout' ? JSON.parse(parsed.notify[2]) : managed ? undefined : parsed.notify;
+  if (remove && !managed && !wrapped) return text;
+  // Codex can move our comment away from the line it marked, so check the value too.
+  const managedNotify = managed && /AgentTerminalNotifier\.exe$/i.test(parsed.notify?.[0]);
+  const oldNotify = wrapped ? undefined : managedNotify ? (parsed.notify[1] === 'fanout' ? JSON.parse(parsed.notify[2]) : undefined) : parsed.notify;
   if (oldNotify !== undefined && (!Array.isArray(oldNotify) || !oldNotify.length || oldNotify.some(arg => typeof arg !== 'string')))
     throw new Error('Invalid Codex notify command.');
   if (oldNotify?.some(arg => arg.includes('AgentTerminalNotifier.exe')))
@@ -42,33 +71,26 @@ function updateToml(text, exe, remove = false) {
   const output = [];
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].trim() === '# ' + marker) {
-      i++; // Only remove entries created by this installer.
+      // Only remove entries created by this installer.
+      if (/^\s*hooks\s*=\s*true\s*$/.test(lines[i + 1]) || (managedNotify && /^\s*notify\s*=/.test(lines[i + 1]))) i++;
       continue;
     }
     output.push(lines[i]);
   }
   let cleaned = output.join('\n');
-  if (!managed && oldNotify) {
-    // Identify the complete top-level assignment, including multiline arrays.
-    const rows = cleaned.split('\n');
-    const start = rows.findIndex(row => /^\s*notify\s*=/.test(row));
-    if (start < 0) throw new Error('Cannot locate Codex notify assignment.');
-    let end = start;
-    for (; end < rows.length; end++) {
-      try { if (parse(rows.slice(start, end + 1).join('\n')).notify) break; } catch { }
-    }
-    if (end === rows.length) throw new Error('Cannot parse Codex notify assignment.');
-    rows.splice(start, end - start + 1);
-    cleaned = rows.join('\n');
-  }
+  if (wrapped) {
+    const command = remove ? wrapped.original : wrapped.original ? [exe, 'fanout', JSON.stringify(wrapped.original)] : [exe, 'send', 'codex', 'completed'];
+    cleaned = replaceNotify(cleaned, ['notify = ' + JSON.stringify(wrapped.rebuild(command))]);
+  } else if (parse(cleaned).notify) cleaned = replaceNotify(cleaned, []);
   if (remove && oldNotify) cleaned = 'notify = ' + JSON.stringify(oldNotify) + '\n' + cleaned;
   if (!remove) {
     // Never rewrite a user's TOML through a serializer: retain comments and layout.
     const after = parse(cleaned);
-    if (after.notify) throw new Error('Unmanaged notifier entry exists. Remove it manually before installing.');
-    const notifyArgs = oldNotify ? [exe, 'fanout', JSON.stringify(oldNotify)] : [exe, 'send', 'codex', 'completed'];
-    const notify = '# ' + marker + '\nnotify = ' + JSON.stringify(notifyArgs);
-    cleaned = notify + '\n' + cleaned;
+    if (after.notify && !wrapped) throw new Error('Unmanaged notifier entry exists. Remove it manually before installing.');
+    if (!wrapped) {
+      const notifyArgs = oldNotify ? [exe, 'fanout', JSON.stringify(oldNotify)] : [exe, 'send', 'codex', 'completed'];
+      cleaned = '# ' + marker + '\nnotify = ' + JSON.stringify(notifyArgs) + '\n' + cleaned;
+    }
     if (after.features?.hooks !== true) {
       if (after.features?.hooks === false || after.features?.codex_hooks !== undefined)
         throw new Error('Codex hooks are explicitly disabled or use a legacy alias. Enable features.hooks = true manually, then rerun.');
