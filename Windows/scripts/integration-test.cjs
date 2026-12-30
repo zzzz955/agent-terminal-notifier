@@ -65,6 +65,22 @@ async function main() {
     assert.equal(received.length, before);
     assert.equal((await run(exe, ['send', 'hook', 'blocked', '--strict'], '{}')).code, 0);
     assert.equal(received.at(-1).event, 'blocked');
+    // Codex desktop can run Interrupt after a turn already completed; only a real interruption alerts.
+    const transcript = path.join(root, '한글 rollout.jsonl');
+    const turn = (type, turn_id) => JSON.stringify({ type: 'event_msg', payload: { type, turn_id } }) + '\n';
+    const interrupts = async (rows, turn_id = 't1') => {
+      fs.writeFileSync(transcript, rows.join(''));
+      const count = received.length;
+      const input = JSON.stringify({ hook_event_name: 'Interrupt', turn_id, transcript_path: transcript, cwd: 'C:\\project' });
+      assert.equal((await run(exe, ['send', 'codex', 'blocked', '--strict'], input)).code, 0);
+      return received.length - count;
+    };
+    assert.equal(await interrupts([turn('task_started', 't1'), turn('task_complete', 't1')]), 0, 'completed turn');
+    assert.equal(await interrupts([turn('task_started', 't1'), turn('task_complete', 't1'), turn('task_started', 't2')]), 0, 'completed turn followed by another');
+    assert.equal(await interrupts([turn('task_started', 't1'), turn('task_complete', 't1')], ''), 0, 'idle thread without a turn id');
+    assert.equal(await interrupts([turn('task_started', 't1'), turn('task_complete', 't1'), turn('task_started', 't2')], 't2'), 1, 'active turn');
+    assert.equal(await interrupts([turn('task_started', 't1'), turn('turn_aborted', 't1')]), 1, 'aborted turn');
+    assert.equal(await interrupts(['not json "task_complete"\n']), 1, 'unreadable transcript');
     const originalFile = path.join(root, 'original-notify.cjs');
     const originalOutput = path.join(root, 'original-output.json');
     fs.writeFileSync(originalFile, 'require("node:fs").writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3)));');

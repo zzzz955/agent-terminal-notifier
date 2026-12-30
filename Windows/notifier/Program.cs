@@ -133,6 +133,35 @@ internal static class Program
         Send(["send", "codex", "completed", payload, .. args.Skip(3)]);
     }
 
+    // Codex desktop can run Interrupt seconds after a normal completion. Anything uncertain still alerts.
+    private static bool CodexTurnCompleted(JsonElement input)
+    {
+        string transcript = Get(input, "transcript_path"), turn = Get(input, "turn_id"), last = "";
+        if (transcript.Length == 0) return false;
+        try
+        {
+            using var stream = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            stream.Seek(-Math.Min(stream.Length, 1 << 20), SeekOrigin.End); // Turn records sit at the end of long transcripts.
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            while (reader.ReadLine() is string line)
+            {
+                if (!line.Contains("\"task_") && !line.Contains("\"turn_aborted\"")) continue;
+                try
+                {
+                    using var row = JsonDocument.Parse(line);
+                    if (Get(row.RootElement, "type") != "event_msg" || !row.RootElement.TryGetProperty("payload", out var payload)) continue;
+                    string type = Get(payload, "type");
+                    if (type is not ("task_started" or "task_complete" or "turn_aborted")) continue;
+                    if (type == "task_complete" && turn.Length > 0 && Get(payload, "turn_id") == turn) return true;
+                    last = type;
+                }
+                catch (JsonException) { /* The first line may be cut, or the last one still being written. */ }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+        return last == "task_complete";
+    }
+
     private static void Send(string[] args)
     {
         string source = args.ElementAtOrDefault(1) ?? "hook";
@@ -142,6 +171,7 @@ internal static class Program
         using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(raw) ? "{}" : raw);
         string? ev = NormalizeEvent(requested, doc.RootElement);
         if (ev == null) return;
+        if (source == "codex" && ev == "blocked" && CodexTurnCompleted(doc.RootElement)) return;
         string cwd = Get(doc.RootElement, "cwd") is string found && found.Length > 0 ? found : Environment.CurrentDirectory;
         var ancestors = Native.Ancestors(Environment.ProcessId);
         string directory = Path.Combine(Root, "routes");
