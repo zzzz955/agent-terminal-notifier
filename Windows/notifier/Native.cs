@@ -26,6 +26,12 @@ internal static class Native
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll")] private static extern int GetWindowTextLengthW(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr hwnd, int index);
+    private delegate bool EnumWindowsCallback(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr data);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool FlashWindowEx(ref FlashInfo info);
@@ -57,6 +63,43 @@ internal static class Native
         if (hwnd == IntPtr.Zero || pid == 0 || !IsWindow(hwnd) || WindowPid(hwnd) != pid) return false;
         try { using var process = Process.GetProcessById((int)pid); return process.ProcessName is "Code" or "Code - Insiders"; }
         catch (ArgumentException) { return false; }
+    }
+    internal static bool IsApp(string source, string process) => source switch
+    {
+        "claude" => process.Equals("claude", StringComparison.OrdinalIgnoreCase),
+        "codex" => process.Equals("ChatGPT", StringComparison.OrdinalIgnoreCase) || process.Equals("Codex", StringComparison.OrdinalIgnoreCase),
+        "hook" => IsApp("claude", process) || IsApp("codex", process),
+        _ => false
+    };
+    private static string ProcessName(int pid)
+    {
+        try { using var process = Process.GetProcessById(pid); return process.ProcessName; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return ""; }
+    }
+    private static IntPtr MainWindow(int pid)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((hwnd, _) =>
+        {
+            // Skip hidden, owned, untitled and tool windows such as tray hosts and overlays.
+            if (WindowPid(hwnd) != pid || !IsWindowVisible(hwnd) || GetWindow(hwnd, 4) != IntPtr.Zero || GetWindowTextLengthW(hwnd) == 0 || (GetWindowLongW(hwnd, -20) & 0x80) != 0) return true;
+            found = hwnd;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+    internal static uint FindApp(string source, List<int> ancestors) => FindApp(source, ancestors, pid => MainWindow(pid), ProcessName);
+    internal static uint FindApp(string source, List<int> ancestors, Func<int, IntPtr> window, Func<int, string> name)
+    {
+        foreach (int pid in ancestors)
+            if (window(pid) != IntPtr.Zero) return IsApp(source, name(pid)) ? (uint)pid : 0;
+        return 0;
+    }
+    internal static IntPtr AppWindow(uint pid) => pid <= int.MaxValue && IsApp("hook", ProcessName((int)pid)) ? MainWindow((int)pid) : IntPtr.Zero;
+    internal static void FlashApp(uint pid)
+    {
+        IntPtr hwnd = pid == 0 ? IntPtr.Zero : AppWindow(pid);
+        if (hwnd != IntPtr.Zero && hwnd != GetForegroundWindow()) Flash(hwnd);
     }
     internal static IntPtr CaptureWindow(int extensionPid)
     {

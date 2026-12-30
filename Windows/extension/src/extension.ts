@@ -17,6 +17,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const config = vscode.workspace.getConfiguration('agentNotifier');
       const prefs = {
         sound: config.get<boolean>('sound', true),
+        flash: config.get<boolean>('flash', true),
         soundDirectory: config.get<string>('soundDirectory', '') || path.join(root, 'sounds')
       };
       const file = path.join(root, 'preferences.json');

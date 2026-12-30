@@ -91,6 +91,7 @@ test('extension IPC authenticates, selects the exact terminal, and rejects close
     assert.equal(focused.length, 1);
     const prefs = JSON.parse(fs.readFileSync(path.join(root, 'AgentTerminalNotifier', 'preferences.json'), 'utf8'));
     assert.equal(prefs.sound, true);
+    assert.equal(prefs.flash, true);
     assert.equal(prefs.soundDirectory, path.join(root, 'AgentTerminalNotifier', 'sounds'));
   } finally {
     for (const subscription of subscriptions.reverse()) subscription.dispose();

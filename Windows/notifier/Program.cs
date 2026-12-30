@@ -46,7 +46,7 @@ internal static class Program
             File.AppendAllText(Path.Combine(Root, "errors.log"), $"{DateTimeOffset.Now:O} {args.FirstOrDefault()}: {ex.GetType().Name}\n");
             if (!hook) Console.Error.WriteLine(ex.Message);
             if (args.FirstOrDefault() == "focus")
-                MessageBox.Show("해당 터미널 또는 VSCode 창이 종료되었거나 연결을 찾을 수 없습니다.\nVSCode에서 Agent Notifier: Show Registered Terminals를 확인하세요.", "Agent Terminal Notifier");
+                MessageBox.Show("해당 터미널 또는 앱 창이 종료되었거나 숨겨져 있어 연결을 찾을 수 없습니다.\nVSCode 터미널이라면 Agent Notifier: Show Registered Terminals를 확인하세요.", "Agent Terminal Notifier");
             return hook ? 0 : 1;
         }
     }
@@ -130,7 +130,7 @@ internal static class Program
             Directory.CreateDirectory(Root);
             File.AppendAllText(Path.Combine(Root, "errors.log"), $"{DateTimeOffset.Now:O} original-notify: {ex.GetType().Name}\n");
         }
-        Send(["send", "codex", "completed", payload]);
+        Send(["send", "codex", "completed", payload, .. args.Skip(3)]);
     }
 
     private static void Send(string[] args)
@@ -178,13 +178,10 @@ internal static class Program
             catch (TimeoutException) { }
             catch (OperationCanceledException) { }
         }
-        // Codex desktop runs notify outside the VS Code process tree.
-        if (source == "codex")
-        {
-            NotifyWithoutTerminal(source, ev, cwd);
-            return;
-        }
-        throw new InvalidOperationException("No registered VSCode terminal in this process ancestry. Open a local integrated terminal and check extension status.");
+        if (args.Contains("--strict"))
+            throw new InvalidOperationException("No registered VSCode terminal in this process ancestry. Open a local integrated terminal and check extension status.");
+        // Desktop apps run the same hooks outside the VS Code process tree.
+        NotifyWithoutTerminal(source, ev, cwd, Native.FindApp(source, ancestors));
     }
 
     internal static string UnboundTitle(string source, string cwd)
@@ -195,32 +192,34 @@ internal static class Program
         return $"{(string.IsNullOrEmpty(folder) ? source : folder)} · {source}";
     }
 
-    internal static (bool sound, string directory) ReadSoundPreferences(string root)
+    internal static (bool sound, bool flash, string directory) ReadPreferences(string root)
     {
-        bool sound = true;
+        bool sound = true, flash = true;
         string directory = Path.Combine(root, "sounds");
         try
         {
             string file = Path.Combine(root, "preferences.json");
-            if (!File.Exists(file)) return (sound, directory);
+            if (!File.Exists(file)) return (sound, flash, directory);
             using var doc = JsonDocument.Parse(File.ReadAllText(file));
             if (doc.RootElement.TryGetProperty("sound", out var enabled) && (enabled.ValueKind == JsonValueKind.True || enabled.ValueKind == JsonValueKind.False))
                 sound = enabled.GetBoolean();
+            if (doc.RootElement.TryGetProperty("flash", out var flashing) && (flashing.ValueKind == JsonValueKind.True || flashing.ValueKind == JsonValueKind.False))
+                flash = flashing.GetBoolean();
             if (doc.RootElement.TryGetProperty("soundDirectory", out var custom) && custom.ValueKind == JsonValueKind.String && custom.GetString() is string value && value.Length > 0)
                 directory = value;
         }
         catch (Exception ex) when (ex is IOException or JsonException) { }
-        return (sound, directory);
+        return (sound, flash, directory);
     }
 
-    private static void NotifyWithoutTerminal(string source, string ev, string cwd)
+    private static void NotifyWithoutTerminal(string source, string ev, string cwd, uint appPid)
     {
-        var prefs = ReadSoundPreferences(Root);
-        var alert = new Alert { Title = UnboundTitle(source, cwd), Event = ev, Sound = prefs.sound, SoundDirectory = prefs.directory };
+        var prefs = ReadPreferences(Root);
+        var alert = new Alert { Title = UnboundTitle(source, cwd), Event = ev, AppPid = appPid, Sound = prefs.sound, SoundDirectory = prefs.directory };
         try
         {
             var xml = new Windows.Data.Xml.Dom.XmlDocument();
-            xml.LoadXml(ToastXml(alert, false));
+            xml.LoadXml(ToastXml(alert, appPid != 0));
             var toast = new ToastNotification(xml) { ExpirationTime = DateTimeOffset.Now.AddHours(8), Group = "agents", Tag = Guid.NewGuid().ToString("N")[..16] };
             ToastNotificationManagerCompat.CreateToastNotifier().Show(toast);
         }
@@ -233,6 +232,7 @@ internal static class Program
             }
             catch (IOException) { }
         }
+        if (prefs.flash) Native.FlashApp(appPid);
         if (alert.Sound) PlayAlertSound(alert);
     }
 
@@ -252,13 +252,21 @@ internal static class Program
         return JsonDocument.Parse(line);
     }
 
-    internal static Uri FocusUri(Alert alert) => new($"{Scheme}://focus/?pipe={Uri.EscapeDataString(alert.Pipe)}&token={Uri.EscapeDataString(alert.Token)}&session={Uri.EscapeDataString(alert.SessionId)}");
+    internal static Uri FocusUri(Alert alert) => alert.AppPid != 0 ? new($"{Scheme}://focus/?app={alert.AppPid}") : new($"{Scheme}://focus/?pipe={Uri.EscapeDataString(alert.Pipe)}&token={Uri.EscapeDataString(alert.Token)}&session={Uri.EscapeDataString(alert.SessionId)}");
 
     private static void Focus(string raw)
     {
         var uri = new Uri(raw);
         if (uri.Scheme != Scheme || uri.Host != "focus" || raw.Length > 1024) throw new InvalidDataException("Invalid activation URI");
         var query = uri.Query.TrimStart('?').Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p.ElementAtOrDefault(1) ?? ""));
+        if (query.TryGetValue("app", out string? app))
+        {
+            // Revalidated on click: the PID may have been reused since the toast appeared.
+            var window = uint.TryParse(app, out uint appPid) ? Native.AppWindow(appPid) : IntPtr.Zero;
+            if (window == IntPtr.Zero) throw new InvalidOperationException("App window unavailable");
+            Native.Restore(window);
+            return;
+        }
         if (!query.TryGetValue("pipe", out string? pipe) || !ValidPipe(pipe) || !query.TryGetValue("token", out string? token) || token.Length != 64 || !query.TryGetValue("session", out string? session) || !Guid.TryParse(session, out _))
             throw new InvalidDataException("Invalid activation data");
         using var reply = Call(pipe, new { action = "focus", token, sessionId = session });
@@ -283,7 +291,7 @@ internal static class Program
             xml.WriteStartElement("visual"); xml.WriteStartElement("binding"); xml.WriteAttributeString("template", "ToastGeneric");
             xml.WriteElementString("text", alert.Title);
             xml.WriteElementString("text", focusable
-                ? alert.Event switch { "completed" => "응답 완료 · 클릭하여 터미널로 이동", "attention" => "승인 또는 입력 필요 · 클릭하여 이동", "blocked" => "훅 차단 · 클릭하여 확인", _ => "오류 발생 · 클릭하여 확인" }
+                ? alert.Event switch { "completed" => $"응답 완료 · 클릭하여 {(alert.AppPid != 0 ? "앱으" : "터미널")}로 이동", "attention" => "승인 또는 입력 필요 · 클릭하여 이동", "blocked" => "훅 차단 · 클릭하여 확인", _ => "오류 발생 · 클릭하여 확인" }
                 : alert.Event switch { "completed" => "응답 완료", "attention" => "승인 또는 입력 필요", "blocked" => "훅 차단", _ => "오류 발생" });
             xml.WriteEndElement(); xml.WriteEndElement();
             xml.WriteStartElement("audio"); xml.WriteAttributeString("silent", "true"); xml.WriteEndElement();
@@ -344,15 +352,25 @@ internal static class Program
         Directory.CreateDirectory(temp);
         try
         {
-            var defaults = ReadSoundPreferences(temp);
-            Check(defaults.sound && defaults.directory == Path.Combine(temp, "sounds"), "default unbound sound");
-            File.WriteAllText(Path.Combine(temp, "preferences.json"), "{\"sound\":false,\"soundDirectory\":\"C:\\\\custom\"}");
-            var custom = ReadSoundPreferences(temp);
-            Check(!custom.sound && custom.directory == "C:\\custom", "custom unbound sound");
+            var defaults = ReadPreferences(temp);
+            Check(defaults.sound && defaults.flash && defaults.directory == Path.Combine(temp, "sounds"), "default unbound sound");
+            File.WriteAllText(Path.Combine(temp, "preferences.json"), "{\"sound\":false,\"flash\":false,\"soundDirectory\":\"C:\\\\custom\"}");
+            var custom = ReadPreferences(temp);
+            Check(!custom.sound && !custom.flash && custom.directory == "C:\\custom", "custom unbound sound");
         }
         finally { Directory.Delete(temp, true); }
         Check(Native.Ancestors(Environment.ProcessId).Count >= 2, "native process ancestry");
-        Console.WriteLine("Notifier self-tests passed (18 checks; no settings changed).");
+        var app = new Alert { Title = "project · claude", Event = "completed", AppPid = 42 };
+        var appToast = new System.Xml.XmlDocument();
+        appToast.LoadXml(ToastXml(app));
+        Check(appToast.DocumentElement!.GetAttribute("launch") == Scheme + "://focus/?app=42", "app click activation");
+        Check(appToast.SelectNodes("//text")![1]!.InnerText == "응답 완료 · 클릭하여 앱으로 이동", "app toast body");
+        Check(Native.IsApp("claude", "Claude") && Native.IsApp("codex", "ChatGPT") && Native.IsApp("hook", "claude"), "desktop app names");
+        Check(!Native.IsApp("claude", "ChatGPT") && !Native.IsApp("grok", "claude") && !Native.IsApp("claude", "Code") && !Native.IsApp("codex", "WindowsTerminal"), "unrelated windows rejected");
+        // The nearest process with a window decides, so an agent in a terminal opened from an app is not that app.
+        Check(Native.FindApp("claude", [1, 2, 3], pid => pid == 3 ? 9 : 0, _ => "claude") == 3, "app window ancestry");
+        Check(Native.FindApp("claude", [1, 2, 3], pid => pid > 1 ? 9 : 0, pid => pid == 2 ? "Code" : "claude") == 0, "nearest window wins");
+        Console.WriteLine("Notifier self-tests passed (24 checks; no settings changed).");
     }
 }
 
@@ -376,6 +394,7 @@ internal sealed class Alert
     public string Event { get; set; } = "completed";
     public string Hwnd { get; set; } = "0";
     public uint HwndPid { get; set; }
+    public uint AppPid { get; set; }
     public bool Sound { get; set; }
     public bool Flash { get; set; }
     public string SoundDirectory { get; set; } = "";

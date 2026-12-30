@@ -76,7 +76,8 @@ async function main() {
     assert.equal(received.at(-1).event, 'completed');
     fs.rmSync(path.join(routes, 'route.json'));
     fs.rmSync(path.join(routes, 'stale.json'));
-    assert.equal((await run(exe, ['send', 'hook', 'blocked'], '{}')).code, 0);
+    // Invalid input keeps the fail-open check from showing a real desktop notification.
+    assert.equal((await run(exe, ['send', 'hook', 'blocked'], '{')).code, 0);
     assert.equal((await run(exe, ['send', 'hook', 'blocked', '--strict'], '{}')).code, 1);
     console.log('Windows IPC integration passed: ancestry, Unicode, Codex shell hook, Claude error, idle filter, blocked, existing notify fanout, fail-open.');
   } finally {
