@@ -18,15 +18,23 @@ Copilot CLI hook ──────────────┤
          → 원래 Windows 창 복원 및 활성화
 ```
 
+등록된 VSCode 터미널이 없으면 훅의 부모 프로세스 중 **창을 가진 가장 가까운 프로세스**를 확인합니다.
+
+| 실행 위치 | 알림 | 클릭 |
+| --- | --- | --- |
+| VSCode 통합 터미널 | 토스트·SFX·점멸 | 원래 창과 터미널 |
+| Claude 앱(Code), Codex(ChatGPT) 앱 | 토스트·SFX·점멸 | 앱 창 (특정 대화는 선택하지 않음) |
+| 그 외 터미널·앱 | 토스트·SFX | 이동 없음 |
+
 프로젝트명/탭 순번으로 찾지 않습니다. VSCode가 제공한 **셸 PID → 터미널 객체**를 창별로 등록합니다. 알림의 프로젝트명은 훅 payload의 `cwd`에서 얻습니다. 따라서 같은 프로젝트·같은 에이전트를 여러 터미널에서 실행해도 구분합니다. 확장 설치 후 기존 일반 터미널도 등록되므로 실행 명령을 바꿀 필요가 없습니다.
 
 ## 준비
 
 - Windows 10 **2004 / build 19041 이상**, 또는 Windows 11.
-- 로컬 VSCode Stable (`code.cmd`가 PATH에 있어야 함), VSCode 1.95 이상.
+- VSCode 터미널로 이동하려면 로컬 VSCode Stable 1.95 이상 (`code.cmd`가 PATH에 있어야 함). 없으면 확장을 건너뛰고 데스크톱 앱 알림만 설치합니다.
 - Node.js **22 이상**, npm, **.NET SDK 8 이상**, git. `apply.bat`는 저장소 기본 브랜치를 받아 빌드하므로 이 도구와 인터넷이 필요합니다.
 - Windows PowerShell 5.1 또는 PowerShell 7.
-- Codex CLI **0.157.1**, Claude Code **2.1.283**, Grok **1.0.44**, Gemini CLI **0.49.0**, GitHub Copilot CLI **1.0.44** 설정 스키마를 기준으로 작성. 오래된 버전은 먼저 업데이트하세요. 설치 스크립트는 PATH에서 `codex`, `claude`, `grok`, `gemini`, `copilot`을 찾고, 있는 CLI만 연결합니다.
+- Codex CLI **0.157.1**, Claude Code **2.1.283**, Grok **1.0.44**, Gemini CLI **0.49.0**, GitHub Copilot CLI **1.0.44** 설정 스키마를 기준으로 작성. 오래된 버전은 먼저 업데이트하세요. 설치 스크립트는 PATH에서 `codex`, `claude`, `grok`, `gemini`, `copilot`을 찾고, 있는 CLI만 연결합니다. Claude·Codex는 Microsoft Store/MSIX 데스크톱 앱만 설치되어 있어도 연결합니다.
 
 빌드된 helper는 self-contained이므로 **실행용 .NET 런타임은 별도 설치하지 않아도 됩니다**. 관리자 실행은 필요하지 않습니다. VSCode와 에이전트는 일반 사용자 권한으로 실행하세요.
 
@@ -82,9 +90,9 @@ ARM64 Windows에서는 `pipeline.ps1 -Runtime win-arm64 -Install`을 사용하�
 | `~/.gemini/settings.json` | 응답 종료·도구 권한 알림 훅. `GEMINI_CLI_HOME`이 있으면 그 경로 |
 | `~/.copilot/hooks/agent-terminal-notifier.json` | 응답 종료·권한/입력 대기·오류 훅. `COPILOT_HOME`이 있으면 그 경로 |
 
-`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME` 환경 변수가 있으면 그 경로를 사용합니다. 기존 모델·권한·MCP·사용자 훅은 보존합니다. TOML은 주석을 보존하며 필요한 줄만 수정하고, JSON은 의미를 보존하여 재포맷합니다. 기존 `notify`가 있으면 원래 명령/인자를 보관한 `fanout`으로 기존 명령과 새 알림을 함께 실행합니다. 제거 시 원래 명령을 복원합니다. 기존 notify도 별도 소리를 재생한다면 두 소리가 들릴 수 있습니다. 명시적으로 꺼둔 Codex 훅이나 지원하지 않는 설정 형식은 **설정 변경 전 preflight에서 중단**합니다. 반복 설치로 훅이 중복되지 않습니다.
+`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME` 환경 변수가 있으면 그 경로를 사용합니다. 기존 모델·권한·MCP·사용자 훅은 보존합니다. TOML은 주석을 보존하며 필요한 줄만 수정하고, JSON은 의미를 보존하여 재포맷합니다. 기존 `notify`가 있으면 원래 명령/인자를 보관한 `fanout`으로 기존 명령과 새 알림을 함께 실행합니다. 제거 시 원래 명령을 복원합니다. Codex 앱이 이 도구의 `notify`를 `--previous-notify`로 감싼 경우 앱의 명령은 유지하고 안쪽 연결만 갱신·제거합니다. 기존 notify도 별도 소리를 재생한다면 두 소리가 들릴 수 있습니다. 명시적으로 꺼둔 Codex 훅이나 지원하지 않는 설정 형식은 **설정 변경 전 preflight에서 중단**합니다. 반복 설치로 훅이 중복되지 않습니다.
 
-설치 후 **모든 VSCode 창을 Reload Window**하고 각 에이전트 세션을 다시 시작하세요. Codex가 신규 훅 신뢰 검토를 표시하면 내용을 확인하고 허용해야 실행됩니다. 설치 스크립트는 신뢰 검토를 우회하지 않습니다. PATH에 없는 CLI의 설정은 만들지 않습니다. 제거는 만들어 둔 연결을 CLI가 없어도 지웁니다.
+설치 후 **모든 VSCode 창을 Reload Window**하고 각 에이전트 세션을 다시 시작하세요. Codex가 신규 훅 신뢰 검토를 표시하면 내용을 확인하고 허용해야 실행됩니다. 설치 스크립트는 신뢰 검토를 우회하지 않습니다. CLI도 데스크톱 앱도 없는 에이전트의 설정은 만들지 않습니다. 제거는 만들어 둔 연결을 CLI가 없어도 지웁니다.
 
 ## GitHub 릴리즈 제작
 
@@ -129,6 +137,7 @@ Start-Sleep -Seconds 5
 11. 실제 `grok`에 짧은 요청 → 응답 종료 알림. 권한 프롬프트 → 입력 대기 알림. Ctrl+C 중단 → 중단 알림. API 오류 → 오류 알림. 세션을 그냥 종료하면 완료 알림이 나오면 안 됩니다.
 12. 실제 `gemini`에 짧은 요청 → 응답 종료 알림. 도구 권한 프롬프트 → 입력 대기 알림.
 13. 실제 `copilot`에 짧은 요청 → 응답 종료 알림. 권한 또는 추가 입력 프롬프트 → 입력 대기 알림. 실행 오류 → 오류 알림.
+14. Claude 앱의 Code 세션과 Codex 앱에 짧은 요청을 보내고 다른 창으로 이동 → 응답 종료 알림. 클릭 시 해당 앱 창이 앞으로 와야 합니다. Codex 앱은 승인 요청 알림도 확인하세요.
 
 Windows 알림 센터에 남은 알림도 클릭할 수 있습니다. 터미널별 마지막 알림으로 교체되며 8시간 후 만료합니다.
 
@@ -173,12 +182,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\scripts\doctor.ps1
 - 알림이 안 뜨면 Windows 설정 → 시스템 → 알림, 방해 금지, 앱 알림 허용을 확인하세요. SFX는 별도 재생이므로 방해 금지와 무관하게 들릴 수 있습니다.
 - 창 핸들은 해당 VSCode 창에 포커스가 왔을 때 캡처합니다. 설치 후 각 창에 한 번 포커스를 주세요. 핸들을 찾지 못하면 클릭 이동이 실패하며 진단 안내가 나옵니다.
 - Windows가 전경 활성화를 거절하는 경우가 있어 실제 클릭 검증이 필요합니다. 우회용 키 입력/마우스 자동화는 사용하지 않습니다.
-- **WSL·SSH·Dev Containers·외부 터미널·VSCode 웹은 이번 범위 밖**입니다. 윈도우 네이티브 셸의 프로세스 계보를 사용합니다. 에이전트를 분리된 서비스/백그라운드 작업으로 실행하여 셸 부모 계보가 끊기면 연결되지 않습니다.
+- **WSL·SSH·Dev Containers·VSCode 웹은 이번 범위 밖**이며, 외부 터미널은 클릭 이동 없이 알림만 표시합니다. 윈도우 네이티브 셸의 프로세스 계보를 사용합니다. 에이전트를 분리된 서비스/백그라운드 작업으로 실행하여 셸 부모 계보가 끊기면 연결되지 않습니다.
 - VSCode 재로드 후 새 등록을 사용합니다. 재로드/종료 이전의 알림은 새 터미널에 재연결하지 않습니다.
 - “완료”는 응답 종료 신호입니다. 작업 성공이나 테스트 통과를 의미하지 않습니다. Claude `Stop`과 Grok `Stop`은 다른 Stop 훅이 계속 작업하도록 차단하기 전에도 실행될 수 있습니다. 그런 검증 훅이 있다면 기본 Stop 알림을 제거하고, 해당 검증 훅의 최종 완료 분기에 `send claude completed` 또는 `send grok completed`를 통합하세요.
-- Claude 사용자 Ctrl+C는 `Stop`을 발생시키지 않으므로 자동 중단 알림을 보장하지 않습니다. Codex는 `Interrupt`, Grok는 `StopCancelled`의 `user_interrupt`를 사용합니다. Gemini CLI와 Copilot CLI는 사용자 중단에 대응하는 훅이 없습니다. 임의 훅 차단은 위의 명시적 연결이 필요합니다.
+- Claude 사용자 Ctrl+C는 `Stop`을 발생시키지 않으므로 자동 중단 알림을 보장하지 않습니다. Codex는 `Interrupt`(이미 완료된 턴에 대한 호출은 세션 기록을 확인해 무시), Grok는 `StopCancelled`의 `user_interrupt`를 사용합니다. Gemini CLI와 Copilot CLI는 사용자 중단에 대응하는 훅이 없습니다. 임의 훅 차단은 위의 명시적 연결이 필요합니다.
 - Gemini CLI는 응답 종료와 도구 권한 알림만 제공합니다. API 오류를 구분하는 훅이 없습니다. Grok 하위 에이전트 종료와 세션 종료(`channel_closed`, `shutdown`)는 알리지 않습니다.
-- Antigravity IDE는 별도 앱이라 VSCode 통합 터미널의 프로세스 계보에 연결되지 않습니다. 이번 범위에 포함하지 않습니다.
+- 데스크톱 앱 창을 닫아 트레이로 숨기면 창을 찾지 못합니다. 그 상태에서 발생한 알림은 클릭 이동이 없습니다. 앱 자체 알림도 켜져 있으면 두 알림이 함께 나올 수 있습니다.
+- 훅을 실행하지 않는 앱의 일반 채팅은 알리지 않습니다.
+- Antigravity는 별도 훅 파일을 사용하며 아직 연결하지 않습니다.
 - 확장은 토큰을 가진 로컬 named-pipe 요청만 받고, 클릭 데이터는 터미널 선택만 허용합니다. 임의 셸 명령 실행 API는 없습니다. 로컬 등록 파일은 현재 사용자 디렉터리에 저장되며, 프로세스 충돌로 남은 등록은 실제 연결 실패 시 건너뜁니다.
 
 ## 제거 / 원본 복구
