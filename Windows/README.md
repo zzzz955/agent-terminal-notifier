@@ -96,7 +96,7 @@ ARM64 Windows에서는 `pipeline.ps1 -Runtime win-arm64 -Install`을 사용하�
 
 ## GitHub 릴리즈 제작
 
-제품 버전의 기준은 `Windows/extension/package.json`입니다. 다음 릴리즈에서는 `npm.cmd --prefix Windows/extension version 0.2.1 --no-git-tag-version`처럼 버전을 올리고, 코드와 lockfile을 함께 커밋하세요. 같은 버전의 asset을 교체하지 마세요.
+제품 버전의 기준은 `Windows/extension/package.json`입니다. 다음 릴리즈에서는 `npm.cmd --prefix Windows/extension version 1.2.1 --no-git-tag-version`처럼 버전을 올리고, 코드와 lockfile을 함께 커밋하세요. 같은 버전의 asset을 교체하지 마세요.
 
 저장소 루트에서 다음 명령으로 빌드·검증·배포용 ZIP을 생성합니다. **사용자 설정 설치와 GitHub 업로드는 수행하지 않습니다.**
 
@@ -106,9 +106,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\release.ps1
 # powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\release.ps1 -Runtime win-arm64
 ```
 
-`Windows/dist/releases/v0.2.0/`에 ZIP과 `.sha256`이 생성됩니다. ZIP에는 빌드된 helper·VSIX·기본 SFX·설정 도구·업데이터·파일 해시 manifest가 포함됩니다. 소스 변경사항을 먼저 커밋해야 패키지의 `sourceCommit`이 실제 릴리즈 커밋을 가리킵니다.
+`Windows/dist/releases/v1.2.0/`에 ZIP과 `.sha256`이 생성됩니다. ZIP에는 빌드된 helper·VSIX·기본 SFX·설정 도구·업데이터·파일 해시 manifest가 포함됩니다. 소스 변경사항을 먼저 커밋해야 패키지의 `sourceCommit`이 실제 릴리즈 커밋을 가리킵니다.
 
-`apply.bat`는 이 ZIP을 받지 않습니다. 코드를 push한 뒤 BAT를 실행하면 기본 브랜치를 받아 빌드합니다. 같은 커밋이면 노란색 `Nothing changed`와 함께 Codex, Claude Code, Grok, Gemini CLI, Copilot CLI 상태가 출력됩니다. 실제로 설치되면 바뀐 항목은 녹색입니다. ZIP은 파일을 직접 나눠야 할 때만 GitHub Release에 올리면 됩니다. 올릴 때는 패키지와 같은 `v0.2.0` 태그의 정식 릴리즈에 다음 파일을 첨부하세요.
+`apply.bat`는 이 ZIP을 받지 않습니다. 코드를 push한 뒤 BAT를 실행하면 기본 브랜치를 받아 빌드합니다. 같은 커밋이면 노란색 `Nothing changed`와 함께 Codex, Claude Code, Grok, Gemini CLI, Copilot CLI 상태가 출력됩니다. 실제로 설치되면 바뀐 항목은 녹색입니다. ZIP은 파일을 직접 나눠야 할 때만 GitHub Release에 올리면 됩니다. 올릴 때는 패키지와 같은 `v1.2.0` 태그의 정식 릴리즈에 다음 파일을 첨부하세요.
 
 - `agent-terminal-notifier-windows-win-x64.zip`
 - `agent-terminal-notifier-windows-win-x64.zip.sha256`
