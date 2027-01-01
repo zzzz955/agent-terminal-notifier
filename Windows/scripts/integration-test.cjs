@@ -81,6 +81,13 @@ async function main() {
     assert.equal(await interrupts([turn('task_started', 't1'), turn('task_complete', 't1'), turn('task_started', 't2')], 't2'), 1, 'active turn');
     assert.equal(await interrupts([turn('task_started', 't1'), turn('turn_aborted', 't1')]), 1, 'aborted turn');
     assert.equal(await interrupts(['not json "task_complete"\n']), 1, 'unreadable transcript');
+    // Codex desktop shuts down its own ephemeral threads, which have no session record, with Interrupt.
+    for (const transcript_path of [null, path.join(root, 'missing.jsonl')]) {
+      const count = received.length;
+      const input = JSON.stringify({ hook_event_name: 'Interrupt', turn_id: 't1', transcript_path, cwd: 'C:\\project' });
+      assert.equal((await run(exe, ['send', 'codex', 'blocked', '--strict'], input)).code, 0);
+      assert.equal(received.length - count, 0, `thread without a session record: ${transcript_path}`);
+    }
     const originalFile = path.join(root, 'original-notify.cjs');
     const originalOutput = path.join(root, 'original-output.json');
     fs.writeFileSync(originalFile, 'require("node:fs").writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3)));');

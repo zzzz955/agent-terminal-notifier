@@ -185,7 +185,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\scripts\doctor.ps1
 - **WSL·SSH·Dev Containers·VSCode 웹은 이번 범위 밖**이며, 외부 터미널은 클릭 이동 없이 알림만 표시합니다. 윈도우 네이티브 셸의 프로세스 계보를 사용합니다. 에이전트를 분리된 서비스/백그라운드 작업으로 실행하여 셸 부모 계보가 끊기면 연결되지 않습니다.
 - VSCode 재로드 후 새 등록을 사용합니다. 재로드/종료 이전의 알림은 새 터미널에 재연결하지 않습니다.
 - “완료”는 응답 종료 신호입니다. 작업 성공이나 테스트 통과를 의미하지 않습니다. Claude `Stop`과 Grok `Stop`은 다른 Stop 훅이 계속 작업하도록 차단하기 전에도 실행될 수 있습니다. 그런 검증 훅이 있다면 기본 Stop 알림을 제거하고, 해당 검증 훅의 최종 완료 분기에 `send claude completed` 또는 `send grok completed`를 통합하세요.
-- Claude 사용자 Ctrl+C는 `Stop`을 발생시키지 않으므로 자동 중단 알림을 보장하지 않습니다. Codex는 `Interrupt`(이미 완료된 턴에 대한 호출은 세션 기록을 확인해 무시), Grok는 `StopCancelled`의 `user_interrupt`를 사용합니다. Gemini CLI와 Copilot CLI는 사용자 중단에 대응하는 훅이 없습니다. 임의 훅 차단은 위의 명시적 연결이 필요합니다.
+- Claude 사용자 Ctrl+C는 `Stop`을 발생시키지 않으므로 자동 중단 알림을 보장하지 않습니다. Codex는 `Interrupt`(이미 완료된 턴이나 세션 기록이 없는 임시 스레드에 대한 호출은 무시), Grok는 `StopCancelled`의 `user_interrupt`를 사용합니다. Gemini CLI와 Copilot CLI는 사용자 중단에 대응하는 훅이 없습니다. 임의 훅 차단은 위의 명시적 연결이 필요합니다.
 - Gemini CLI는 응답 종료와 도구 권한 알림만 제공합니다. API 오류를 구분하는 훅이 없습니다. Grok 하위 에이전트 종료와 세션 종료(`channel_closed`, `shutdown`)는 알리지 않습니다.
 - 데스크톱 앱 창을 닫아 트레이로 숨기면 창을 찾지 못합니다. 그 상태에서 발생한 알림은 클릭 이동이 없습니다. 앱 자체 알림도 켜져 있으면 두 알림이 함께 나올 수 있습니다.
 - 훅을 실행하지 않는 앱의 일반 채팅은 알리지 않습니다.

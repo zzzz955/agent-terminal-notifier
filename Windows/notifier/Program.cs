@@ -133,11 +133,12 @@ internal static class Program
         Send(["send", "codex", "completed", payload, .. args.Skip(3)]);
     }
 
-    // Codex desktop can run Interrupt seconds after a normal completion. Anything uncertain still alerts.
-    private static bool CodexTurnCompleted(JsonElement input)
+    // Codex desktop can run Interrupt seconds after a normal completion, and when it shuts down its own
+    // ephemeral threads, which have no session record. Anything uncertain still alerts.
+    private static bool IgnoreCodexInterrupt(JsonElement input)
     {
         string transcript = Get(input, "transcript_path"), turn = Get(input, "turn_id"), last = "";
-        if (transcript.Length == 0) return false;
+        if (!File.Exists(transcript)) return Get(input, "hook_event_name") == "Interrupt";
         try
         {
             using var stream = new FileStream(transcript, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -171,7 +172,7 @@ internal static class Program
         using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(raw) ? "{}" : raw);
         string? ev = NormalizeEvent(requested, doc.RootElement);
         if (ev == null) return;
-        if (source == "codex" && ev == "blocked" && CodexTurnCompleted(doc.RootElement)) return;
+        if (source == "codex" && ev == "blocked" && IgnoreCodexInterrupt(doc.RootElement)) return;
         string cwd = Get(doc.RootElement, "cwd") is string found && found.Length > 0 ? found : Environment.CurrentDirectory;
         var ancestors = Native.Ancestors(Environment.ProcessId);
         string directory = Path.Combine(Root, "routes");
